@@ -1,5 +1,5 @@
 /* Photon Lab service worker: the whole app and its data are cached on first visit, so it opens with no network. */
-const VERSION = 'photonlab-a459fc5442';
+const VERSION = 'photonlab-644b431c6b';
 const FONTS = 'photonlab-fonts';
 const SHELL = ['./', 'index.html', 'draws.json', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png', 'icons/apple-touch-icon.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(VERSION).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())));

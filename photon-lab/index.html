@@ -138,6 +138,8 @@ main{grid-area:main;overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling
 .fig{background:var(--sheet);border:1.5px solid var(--line);border-radius:14px;padding:14px 14px 12px;margin:14px 0 0;min-width:0}
 .fig .cap{color:var(--muted);font-size:13.5px;margin:3px 0 10px;max-width:64ch}
 .fig .foot{color:var(--muted);font-size:12.5px;margin-top:8px}
+.fig .foot .fl{display:block}
+.fig .foot .fl+.fl{margin-top:5px}
 .fig svg{display:block;width:100%;height:auto;overflow:visible}
 .fig svg text{font-family:var(--sans);fill:var(--muted);font-size:11px}
 .fig svg .strong{fill:var(--ink);font-weight:650;paint-order:stroke;stroke:var(--sheet);stroke-width:3px;stroke-linejoin:round}
@@ -447,7 +449,7 @@ details.more p{margin-top:8px;max-width:66ch}
   <div id="p-distributions">
     <div class="fig" id="fig-freq">
       <h3>No number is running hot</h3>
-      <p class="cap" id="freq-cap">How often each main number has been drawn. Chance alone gives 200 ± 13 per number, and the spread you see fits that.</p>
+      <p class="cap" id="freq-cap">How often each main number has been drawn.</p>
       <div class="chips" id="freq-filter" role="group" aria-label="Which draws"><button class="chip" aria-pressed="true" data-v="all">All draws</button><button class="chip" aria-pressed="false" data-v="tue">Tuesdays</button><button class="chip" aria-pressed="false" data-v="fri">Fridays</button><button class="chip" aria-pressed="false" data-v="dec">Decembers</button><button class="chip" aria-pressed="false" data-v="l100">Last 100</button><button class="chip" aria-pressed="false" data-v="e3">Since Sep 2016</button></div>
       <div class="seg" id="freq-mode" role="group" aria-label="Encoding" style="margin-bottom:10px"><button data-v="count" aria-pressed="true">Dot area = count</button><button data-v="dev" aria-pressed="false">Gap from expected</button></div>
       <div id="freq-grid"></div>
@@ -1833,9 +1835,15 @@ function freqDraws() {
   else if (f === 'l100') ds = ds.slice(-100); else if (f === 'e3') ds = ds.filter(d => d.era === 3);
   return ds;
 }
+// Chance that the lowest of the 50 counts is k or fewer over n fair draws. Each count is Binomial(n, 1/10); treating the 50 as independent lands within a point or two of simulation.
+function lowestChance(k, n) {
+  if (n <= 0) return 1; let lt = n * Math.log(0.9), s = Math.exp(lt);
+  for (let j = 1; j <= k; j++) { lt += Math.log((n - j + 1) / j / 9); s += Math.exp(lt); }
+  return 1 - Math.pow(1 - Math.min(1, s), 50);
+}
 function renderFreq() {
   const ds = freqDraws(), n = ds.length, cnt = new Array(50).fill(0), mode = CH.freq.mode; ds.forEach(d => d.main.forEach(x => cnt[x - 1]++));
-  const E = n * 0.1, sd = Math.sqrt(n * 0.1 * 0.9 * 45 / 49) || 1, mx = Math.max(...cnt, 1);
+  const E = n * 0.1, sd = Math.sqrt(n * 0.1 * 0.9) || 1, mx = Math.max(...cnt, 1);
   const spec = (c, e, sdv, max, name, col) => i => {
     const z = (c[i] - e) / sdv, lines = [`drawn ${int(c[i])} times`, `chance gives ${e.toFixed(1)} ± ${sdv.toFixed(1)}`, `${z >= 0 ? '+' : '−'}${Math.abs(z).toFixed(1)} standard deviations`];
     return mode === 'count' ? { size: Math.sqrt(c[i] / max), color: col, dark: col === BLUE, stroke: col === YELLOW ? ONYELLOW : null, tip: { title: `${name} ${i + 1}`, lines } }
@@ -1843,11 +1851,23 @@ function renderFreq() {
   };
   dotSheet($('#freq-grid'), 50, 10, spec(cnt, E, sd, mx, 'Number', BLUE), 'How often each main number was drawn');
   const s3 = ds.filter(d => d.era === 3), sc = new Array(12).fill(0); s3.forEach(d => d.stars.forEach(x => sc[x - 1]++));
-  const Es = s3.length / 6, sds = Math.sqrt(s3.length * (1 / 6) * (5 / 6) * (10 / 11)) || 1;
+  const Es = s3.length / 6, sds = Math.sqrt(s3.length * (1 / 6) * (5 / 6)) || 1;
   dotSheet($('#freq-stars'), 12, 12, spec(sc, Es, sds, Math.max(...sc, 1), 'Star', YELLOW), 'How often each Lucky Star was drawn since September 2016');
   const x2 = cnt.reduce((a, c) => a + (c - E) * (c - E) / (E || 1), 0) * 49 / 45, p = chi2sf(x2, 49);
   const ord = cnt.map((c, i) => [c, i + 1]).sort((a, b) => b[0] - a[0]), end = CH.freq.end || S.draws.length;
-  $('#freq-foot').textContent = `${int(n)} draws. Most drawn: ${ord[0][1]} (${ord[0][0]}). Least: ${ord[49][1]} (${ord[49][0]}). ` + (n >= 250 ? `Fair balls would spread at least this unevenly ${p >= 0.995 ? 'almost every time' : p < 0.005 ? 'less than 1% of the time' : Math.round(p * 100) + '% of the time'}.` : 'Too few draws here to judge the spread.') + (mode === 'dev' ? ' Pink is above expected, blue below; a full-size dot is three standard deviations.' : '') + ' Stars are counted from September 2016, when the twelfth star arrived.';
+  // the caption follows the filter and the slider: what chance alone gives for exactly the draws on screen
+  const f = CH.freq.filter, whole = end >= S.draws.length, num = v => E >= 100 ? int(Math.round(v)) : v.toFixed(1);
+  const which = f === 'tue' ? `${int(n)} Tuesday draws` : f === 'fri' ? `${int(n)} Friday draws` : f === 'dec' ? `${int(n)} December draws` : f === 'l100' ? `the ${int(n)} draws up to the slider date` : f === 'e3' ? `${int(n)} draws since September 2016` : whole ? `all ${int(n)} draws` : `the first ${int(n)} draws`;
+  $('#freq-cap').textContent = `How often each main number came up in ${which}. By chance alone each would come up about ${num(E)} times, give or take ${num(sd)} (one standard deviation).`;
+  const oft = v => v >= 0.995 ? 'almost every time' : v < 0.005 ? 'less than 1% of the time' : `about ${Math.round(v * 100)}% of the time`, pLow = lowestChance(ord[49][0], n);
+  // three short lines: the facts, what fair balls would do, and how to read the marks
+  const z1 = cnt.filter(c => Math.abs(c - E) > sd).length, z2 = cnt.filter(c => Math.abs(c - E) > 2 * sd).length;
+  const facts = `${int(n)} draws. Most drawn: ${ord[0][1]} (${ord[0][0]}). Least: ${ord[49][1]} (${ord[49][0]}).`, overall = `Across all 50 numbers, fair balls would be at least this uneven ${oft(p)}.`;
+  const verdict = n < 100 ? 'Too few draws here to judge the spread.'
+    : mode === 'dev' ? `Fair balls would leave about 16 of the 50 dots more than one standard deviation from average and 2 or 3 more than two; here it is ${z1} and ${z2}. Big dots side by side are chance: the order on the grid means nothing to the balls. ${overall}`
+    : `One number always has to be lowest: with fair balls, a lowest number this low happens ${oft(pLow)}.` + (pLow < 0.05 ? ' Rare on its own, though with twenty-odd checks in this app one result like it is expected.' : '') + ` ${overall}`;
+  const legend = (mode === 'dev' ? 'Pink is above expected, blue below; a full-size dot is three standard deviations. ' : '') + 'Stars are counted from September 2016, when the twelfth star arrived.';
+  clear($('#freq-foot')).append(...[facts, verdict, legend].map(t => h('span', { class: 'fl', text: t + ' ' })));
   $('#freq-out').textContent = 'to ' + fdate(S.draws[end - 1].iso);
 }
 function playFreq() {
